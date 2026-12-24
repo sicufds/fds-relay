@@ -1,0 +1,16 @@
+# 配对登录测试用的独立 Worker，不影响正式 fds-relay
+name = "fds-relay-test"
+main = "v3test/index.js"
+compatibility_date = "2025-09-01"
+
+[[durable_objects.bindings]]
+name = "HUB"
+class_name = "PhoneHub"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["PhoneHub"]
+
+[vars]
+OPEN_ENTRY = "1"
+FDS_V3 = "1"

@@ -1,0 +1,16 @@
+# 配对登录正式中转站（与 fds-relay-test 同一份代码），旧 fds-relay 不动
+name = "fds-pair"
+main = "v3test/index.js"
+compatibility_date = "2025-09-01"
+
+[[durable_objects.bindings]]
+name = "HUB"
+class_name = "PhoneHub"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["PhoneHub"]
+
+[vars]
+OPEN_ENTRY = "1"
+FDS_V3 = "1"

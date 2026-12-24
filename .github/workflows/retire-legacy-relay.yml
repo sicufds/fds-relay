@@ -1,0 +1,14 @@
+name: retire-legacy-relay
+# 创始人 2026-12-21 决定：关闭旧地址中转站 fds-relay。名字写死，不碰 fds-pair 和 fds-relay-test。
+on:
+  workflow_dispatch:
+jobs:
+  retire:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: delete --name fds-relay --config wrangler.toml --force

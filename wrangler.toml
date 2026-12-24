@@ -1,0 +1,15 @@
+name = "fds-relay"
+main = "src/index.js"
+compatibility_date = "2025-09-01"
+
+[[durable_objects.bindings]]
+name = "HUB"
+class_name = "PhoneHub"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["PhoneHub"]
+
+[vars]
+# 1 = 开放公用入口：每台手机用自己随机生成的密钥接入（FDS 里“生成我的入口”）
+OPEN_ENTRY = "1"
