@@ -1,6 +1,7 @@
 import { routeV3, verifyHello, Counter, PER_DEVICE, PER_IP, b64u } from "./v3.mjs";
+import { Links, routeLink, slotFetch } from "./link.mjs";
 
-const VERSION = "0.6.0";
+const VERSION = "0.7.0";
 const CALL_TIMEOUT_MS = 110000;
 const MAX_RPC_BYTES = 256 * 1024;
 const MAX_PENDING_CALLS = 8;      // 整台手机同时在途的请求
@@ -185,6 +186,8 @@ export default {
     if (parts.length === 0) return new Response("FDS relay " + VERSION);
     // v3（默认关闭）：手机自证身份 + 手机决策的 OAuth。失败不回退到 v1/v2。
     if (env.FDS_V3 === "1") {
+      const l = await routeLink(request, url, parts, (name) => env.HUB.get(env.HUB.idFromName(name)));
+      if (l) return l;
       const r = await routeV3(request, env, url, parts, (name) => env.HUB.get(env.HUB.idFromName(name)), handleMcp);
       if (r) return r;
     }
@@ -319,6 +322,8 @@ async function handleRpc(m, hub, v3 = null) {
 export class PhoneHub {
   constructor(ctx, env) {
     this.ctx = ctx;
+    this.env = env;
+    this.links = new Links(this);
     this.pending = new Map();
     this.seq = 0;
   }
@@ -403,6 +408,8 @@ export class PhoneHub {
     const segs = new URL(request.url).pathname.split("/").filter(Boolean);
     const kind = segs[0];
     if (kind === "v3") return this.v3Fetch(request, segs[1] || "");
+    if (kind === "link") return this.links.fetch(request, segs[1] || "");
+    if (kind === "slot") return slotFetch(this.ctx.storage, request, segs[1] || "");
 
     if (kind === "phone") {
       if (request.headers.get("Upgrade") !== "websocket") return new Response("need websocket", { status: 426 });
@@ -463,6 +470,12 @@ export class PhoneHub {
   }
 
   async webSocketMessage(ws, message) {
+    const tags = this.ctx.getTags(ws);
+    if (tags.includes("link")) return this.links.fromController(ws, message);
+    if (typeof message !== "string" && tags.includes("v3")) {
+      if ((ws.deserializeAttachment() || {}).authed && ws === this.phoneV3()) this.links.fromPhone(message);
+      return;
+    }
     let m;
     try { m = JSON.parse(typeof message === "string" ? message : new TextDecoder().decode(message)); } catch { return; }
     if (m.type === "ping") { ws.send(JSON.stringify({ type: "pong", t: Date.now() })); return; }
@@ -476,6 +489,7 @@ export class PhoneHub {
         // 新连接通过握手：旧连接上的未完成请求和待确认配对全部作废
         for (const [rid, a] of st.asks) { clearTimeout(a.timer); a.resolve({ ok: false, error: "temporarily_unavailable", status: 503 }); st.asks.delete(rid); }
         await this.apClear();
+        this.links.reset();
         for (const old of this.ctx.getWebSockets("v3")) {
           if (old === ws) continue;
           this.failPending(old, "设备连接已更换，旧操作结果未知。");
@@ -486,6 +500,7 @@ export class PhoneHub {
         ws.send(JSON.stringify({ type: "welcome", gen }));
         return;
       }
+      if (await this.links.note(ws, m, att, this.env)) return;
       // 工具结果也要是当前会话代次的
       if (m.type === "result" && m.gen !== att.gen) return;
       if (m.type === "reply" && typeof m.requestId === "string") {
@@ -534,6 +549,8 @@ export class PhoneHub {
   }
 
   async webSocketClose(ws) {
+    if (this.ctx.getTags(ws).includes("link")) { this.links.shut(ws, 1000, "closed"); try { ws.close(1000, "closed"); } catch {} return; }
+    if ((ws.deserializeAttachment() || {}).authed && !this.ctx.getWebSockets("v3").some(w => w !== ws && (w.deserializeAttachment() || {}).authed)) this.links.reset();
     this.failPending(ws, "手机在操作途中断开了，操作结果未知。");
   }
 
